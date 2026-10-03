@@ -3,47 +3,52 @@ import base64
 import io
 from socket import gaierror
 from mcstatus import BedrockServer, JavaServer
-from mcstatus.status_response import BedrockStatusResponse, JavaStatusResponse
+from mcstatus.responses.bedrock import BedrockStatusResponse
+from mcstatus.responses.java import JavaStatusResponse
 from main import *
 
 
-async def handle_exceptions(
-    done: set[asyncio.Task], pending: set[asyncio.Task]
-) -> asyncio.Task | None:
-    """Handle exceptions from tasks.
-
-    Also, cancel all pending tasks, if found correct one.
-    """
-    if len(done) == 0:
-        raise ValueError("No tasks was given to `done` set.")
-
-    for i, task in enumerate(done):
-        if task.exception() is not None:
-            if len(pending) == 0:
-                continue
-
-            if (
-                i == len(done) - 1
-            ):  # firstly check all items from `done` set, and then handle pending set
-                return await handle_exceptions(
-                    *(await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED))
-                )
-        else:
-            for pending_task in pending:
-                pending_task.cancel()
-            return task
-
-
 async def handle_java(host: str) -> JavaStatusResponse:
-    """A wrapper around mcstatus, to compress it in one function."""
-    return await (await JavaServer.async_lookup(host)).async_status()
+    """Wrap mcstatus, to compress lookup and status into one function."""
+    server = await JavaServer.async_lookup(host)
+    return await server.async_status()
 
 
 async def handle_bedrock(host: str) -> BedrockStatusResponse:
-    """A wrapper around mcstatus, to compress it in one function."""
+    """Wrap mcstatus, to compress lookup and status into one function."""
     # note: `BedrockServer` doesn't have `async_lookup` method, see it's docstring
-    # I added timeout=1 because for some reason it takes 3 times the amount of timeout
-    return await BedrockServer.lookup(host, timeout=1).async_status()
+    server = BedrockServer.lookup(host)
+    return await server.async_status()
+
+
+async def handle_both(host: str) -> JavaStatusResponse | BedrockStatusResponse:
+    """Get status from a server which can be either Java or Bedrock.
+
+    The function will ping the server as both Java and as Bedrock at once, and return the first valid response, or fail.
+    """
+    tasks: list[asyncio.Task[JavaStatusResponse | BedrockStatusResponse]] = [
+        asyncio.create_task(handle_java(host)),
+        asyncio.create_task(handle_bedrock(host)),
+    ]
+
+    try:
+        for task in asyncio.as_completed(tasks):
+            try:
+                result = await task
+            except Exception:  # ruff: ignore[try-except-continue, try-except-in-loop]
+                continue
+            else:
+                # Cancel the remaining task, we succeeded
+                for t in tasks:
+                    if t is not task:
+                        t.cancel()
+                return result
+    finally:
+        # Ensure all tasks are cleaned up
+        for t in tasks:
+            t.cancel()
+
+    raise TimeoutError("No tasks were successful. Is the server offline?")
 
 
 class MinecraftServerCommand(commands.Cog):
@@ -78,21 +83,10 @@ class MinecraftServerCommand(commands.Cog):
             elif server_type == "Bedrock":
                 status = await handle_bedrock(ip)
             elif server_type == "both":
-                success_task = await handle_exceptions(
-                    *(
-                        await asyncio.wait(
-                            {
-                                asyncio.create_task(handle_java(ip), name="Java"),
-                                asyncio.create_task(handle_bedrock(ip), name="Bedrock"),
-                            },
-                            return_when=asyncio.FIRST_COMPLETED,
-                        )
-                    )
+                status = await handle_both(ip)
+                server_type = (
+                    "Java" if isinstance(status, JavaStatusResponse) else "Bedrock"
                 )
-                if success_task is None:
-                    raise TimeoutError("No tasks were successful. Is server offline?")
-                status = success_task.result()
-                server_type = success_task.get_name()
             else:
                 await thinking_task
                 await interaction.edit_original_response(
