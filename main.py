@@ -112,21 +112,18 @@ class UserData:
 
 class LoobiBot(commands.Bot):
     def __init__(self, **options):
+        self.logger = logging.getLogger("loobibot")
         self.music = JMusicBot(MUSIC_BOT_PATH)
+        if self.music.prefix is None:
+            self.logger.warning("Can't find music bot prefix")
         intents = discord.Intents.default()
         intents.members = True
         intents.presences = True
         intents.message_content = True
-        self.logger = logging.getLogger("loobibot")
-        if self.music.prefix is None:
-            activity_name = "/help"
-            self.logger.warning("Can't find music bot prefix")
-        else:
-            activity_name = f"/help | {self.music.prefix}help"
         super().__init__(
             intents=intents,
             command_prefix="!",
-            activity=discord.Game(activity_name),
+            activity=discord.Game("/help"),
             help_command=None,
             **options,
         )

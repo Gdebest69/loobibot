@@ -25,11 +25,11 @@ class DJRolesSettingsView(SettingsView):
             )
         )
         if bot.music.prefix is not None:
-            container.add_item(
-                ui.TextDisplay(
-                    f"You can change the DJ role using: {bot.music.prefix}setdj <rolename|NONE>"
-                )
-            )
+            s = f"You can change the DJ role using: {bot.music.prefix}setdj <rolename|NONE>"
+            music_bot_member = guild.get_member(MUSIC_BOT_USER_ID)
+            if not music_bot_member:
+                s += f"\n{mention_user(MUSIC_BOT_USER_ID)} must be in the server for this command to work"
+            container.add_item(ui.TextDisplay(s))
         self.add_item(container)
         self.add_back_button(back_view_factory)
 
