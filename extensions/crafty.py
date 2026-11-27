@@ -209,13 +209,10 @@ class Crafty(commands.Cog):
             message = (
                 await channel.fetch_message(message_id) if channel is not None else None
             )
-        except discord.NotFound:
-            message = None
-        except discord.Forbidden:
-            message = None
-        if message is not None:
             embeds, attachments = await self.servers_list_embeds()
             await message.edit(embeds=embeds, attachments=attachments)
+        except (discord.NotFound, discord.Forbidden):
+            pass
 
     @tasks.loop(minutes=1, reconnect=True)
     async def update_online_servers(self):
@@ -239,12 +236,9 @@ async def update_view(cog: Crafty):
         message = (
             await channel.fetch_message(message_id) if channel is not None else None
         )
-    except discord.NotFound:
-        message = None
-    except discord.Forbidden:
-        message = None
-    if message is not None:
         await message.edit(view=ServerListView(cog))
+    except (discord.NotFound, discord.Forbidden) as e:
+        cog.bot.logger.warning(f"Can't edit MC server list: {e}")
 
 
 async def setup(bot: LoobiBot):
