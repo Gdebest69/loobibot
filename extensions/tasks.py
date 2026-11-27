@@ -1,4 +1,3 @@
-import datetime
 from discord.ext import tasks
 from main import *
 
